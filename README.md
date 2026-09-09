@@ -1,229 +1,213 @@
 # Proxmox Game Server Home Lab
 
-A hands-on home lab project focused on deploying and securing a dedicated game server inside a Proxmox VE virtual machine.
-
-The goal of this project is not just to host a game server, but to practice practical IT and cybersecurity skills including virtualization, Linux administration, networking, SSH, firewall configuration, service management, troubleshooting, and secure remote access.
+A hands-on home lab project focused on deploying and securing game servers inside a Proxmox VE virtual machine. This project gives me practical experience with virtualization, Linux administration, networking, SSH/SCP, Java, troubleshooting, resource management, and security hardening.
 
 ## Project Overview
 
-The game server runs inside an Ubuntu Server VM hosted on Proxmox VE. The VM uses a bridged network connection so it can communicate with other devices on the local network while remaining separated from the Proxmox host.
+The server runs inside an Ubuntu Server VM hosted on Proxmox VE. The VM uses a VirtIO network adapter connected to the Proxmox `vmbr0` Linux bridge.
 
-### Current VM Configuration
+I first deployed a vanilla game server and then built a separate modded Fabric server environment. Keeping the installations separate lets me troubleshoot or change the modded environment without damaging the original working server.
+
+### VM Configuration
 
 | Component | Configuration |
 | --- | --- |
 | Hypervisor | Proxmox VE |
 | Guest OS | Ubuntu Server 26.04.1 LTS |
-| VM ID | 100 |
-| Machine type | q35 |
-| Firmware | OVMF / UEFI |
-| CPU | 4 cores, host CPU type |
+| Machine | q35 with OVMF / UEFI |
+| CPU | 4 virtual cores, host CPU type |
 | Memory | 8 GB |
-| Storage | 60 GB virtual disk on local-lvm |
+| Storage | 60 GB virtual disk |
 | Disk controller | VirtIO SCSI |
-| Network | VirtIO adapter connected to vmbr0 |
-| Guest integration | QEMU Guest Agent |
+| Networking | VirtIO connected to `vmbr0` |
 | Remote administration | OpenSSH |
-| Java | OpenJDK 25 |
+| Guest integration | QEMU Guest Agent |
+| Java | OpenJDK 21 and OpenJDK 25 |
 
-> Private addresses, credentials, public IP addresses, MAC addresses, and other environment-specific identifiers are intentionally excluded from this repository.
+Sensitive infrastructure details such as credentials, public IP addresses, MAC addresses, and router information are intentionally excluded from this repository.
 
 ## Architecture
 
 ```text
-Internet
-   |
 Home Router / Firewall
-   |
-Local Network
-   |
-Proxmox VE Host
-   |
-vmbr0 Linux Bridge
-   |
-Ubuntu Server VM
-   |
-Dedicated Game Server
+        |
+   Local Network
+        |
+ Proxmox VE Host
+        |
+   vmbr0 Bridge
+        |
+ Ubuntu Server VM
+     /       \
+Vanilla    Fabric
+Server     Modded Server
 ```
 
-The initial deployment is LAN-only. Internet access for remote players will only be enabled after firewall rules, a stable DHCP reservation, server access controls, and backups are configured.
+## Initial Server Build
 
-## Build Process
-
-### 1. Proxmox VM Creation
-
-Created a dedicated virtual machine using the Ubuntu Server ISO.
-
-Important VM settings included:
-
-- q35 machine type
-- OVMF (UEFI) firmware
-- VirtIO SCSI controller
-- 60 GB virtual disk
-- 4 virtual CPU cores
-- 8 GB RAM
-- VirtIO network adapter
-- Proxmox `vmbr0` bridge
-- QEMU Guest Agent enabled
-
-### 2. Ubuntu Server Installation
-
-Ubuntu Server was installed using guided storage with LVM. OpenSSH Server was enabled during installation so the VM can later be administered remotely instead of relying entirely on the Proxmox console.
-
-After installation, the ISO was detached from the virtual CD/DVD drive so the VM would boot from its virtual disk.
-
-### 3. System Updates
-
-The server was updated immediately after installation:
+Ubuntu Server was installed in a dedicated Proxmox VM. After installation I updated the operating system:
 
 ```bash
 sudo apt update
 sudo apt upgrade -y
 ```
 
-### 4. QEMU Guest Agent
-
-Installed the QEMU Guest Agent for improved communication between Proxmox and the Ubuntu guest:
+I also installed the QEMU Guest Agent:
 
 ```bash
 sudo apt install qemu-guest-agent -y
 ```
 
-This allows Proxmox to retrieve guest information and improves VM management.
+OpenSSH was enabled so the VM could be managed remotely and files could be transferred securely with SCP.
 
-### 5. Java Runtime
-
-The game server software required a newer Java class-file version than Java 21 supported. Java 25 was installed:
-
-```bash
-sudo apt install openjdk-25-jre-headless -y
-java -version
-```
-
-Using the headless runtime avoids installing unnecessary graphical desktop components on the server.
-
-### 6. Server Directory
-
-A dedicated directory was created under the Linux user's home directory:
-
-```bash
-mkdir ~/minecraft
-cd ~/minecraft
-```
-
-The game-server JAR was securely copied from the administration workstation to the VM using SCP over SSH rather than downloading or exposing credentials through an insecure transfer method.
-
-Example:
-
-```bash
-scp server.jar user@SERVER_LAN_IP:/home/user/minecraft/
-```
-
-### 7. Initial Server Launch
-
-The server was launched with a 2 GB initial Java heap and a 6 GB maximum heap:
+The original vanilla server was placed in its own directory and successfully started with a 2 GB initial heap and 6 GB maximum heap.
 
 ```bash
 java -Xms2G -Xmx6G -jar server.jar nogui
 ```
 
-This leaves approximately 2 GB of the VM's 8 GB RAM available for Ubuntu and other system processes.
+## Modded Fabric Server Deployment
 
-The first launch generated the server configuration and EULA file. After reviewing and accepting the software EULA, the server successfully generated the game world and began listening on its default game port.
+I later created a second server environment for a large Fabric-based modpack running Minecraft 1.21.1.
 
-## Troubleshooting Notes
+The modpack was installed on a Windows workstation, compressed into an archive, and transferred to the Ubuntu VM using SCP. This provided additional practice working between Windows and Linux systems, troubleshooting file paths, and securely moving files over SSH.
 
-This lab included several useful troubleshooting situations rather than being a perfect first-time installation.
-
-### Incorrect Java heap syntax
-
-An early launch attempt used incorrect memory values. Java interpreted the values as an invalid or excessively large heap and returned an insufficient-memory error.
-
-Correct syntax:
+After transferring the archive, I installed `unzip` and extracted the files into a separate server directory.
 
 ```bash
-java -Xms2G -Xmx6G -jar server.jar nogui
+sudo apt install unzip -y
+unzip modpack.zip
 ```
 
-This reinforced how Java's `-Xms` and `-Xmx` options control minimum and maximum heap allocation.
+### Fabric Loader Troubleshooting
 
-### Java version incompatibility
+My first Fabric server launcher used Fabric Loader 0.16.14. When I attempted to start the server, the logs showed that several mods required newer Fabric Loader versions.
 
-Java 21 initially produced an `UnsupportedClassVersionError`. The server JAR had been compiled for a newer Java class-file version.
+Instead of randomly removing mods, I used the dependency errors in the server logs to determine the actual problem. The environment required Fabric Loader 0.18.4 or newer.
 
-The fix was to install Java 25 and verify the active runtime with:
+I downloaded a Fabric 1.21.1 server launcher using Loader 0.18.4:
 
 ```bash
-java -version
+wget "https://meta.fabricmc.net/v2/versions/loader/1.21.1/0.18.4/1.0.3/server/jar" -O fabric-server-new.jar
 ```
 
-### Linux path confusion
-
-`/minecraft` and `~/minecraft` are different paths.
+The next startup confirmed:
 
 ```text
-/minecraft       -> directory directly under the filesystem root
-~/minecraft      -> directory inside the current user's home directory
+Loading Minecraft 1.21.1 with Fabric Loader 0.18.4
 ```
 
-This was a useful exercise in Linux filesystem navigation and absolute versus home-relative paths.
+### Managing Multiple Java Versions
+
+Another problem involved Java compatibility. The original vanilla server required Java 25, while the Fabric modded environment ultimately worked with Java 21.
+
+Both runtimes are installed on the Ubuntu VM. Rather than constantly changing the system-wide Java default, I can explicitly select the required runtime when launching a server.
+
+The working Fabric launch command is:
+
+```bash
+/usr/lib/jvm/java-21-openjdk-amd64/bin/java -Xms2G -Xmx6G -jar fabric-server-new.jar nogui
+```
+
+This was an important troubleshooting lesson because installing the newest Java version does not automatically mean it is compatible with every application or mod.
+
+## Successful Modded Server Startup
+
+After correcting the Fabric Loader and Java compatibility issues, the modded server successfully loaded its mods and configuration, generated the world, prepared the spawn area, and started listening on the default game port.
+
+Important successful startup messages included:
+
+```text
+Starting Minecraft server on *:25565
+Preparing level "world"
+Done (...)! For help, type "help"
+```
+
+The server also successfully initialized its mod-specific datapacks, biome changes, trainer data, map components, and other server-side systems.
+
+A temporary `Can't keep up!` warning appeared immediately after the large modpack finished initialization. The server remained operational, so this is being treated as a performance metric to monitor rather than a startup failure.
+
+## Resource Management
+
+The Ubuntu VM has 8 GB of RAM. Each server can use up to 6 GB of Java heap, so I do not run both servers simultaneously with their current configuration.
+
+The original server is stopped while the Fabric server is running. A stopped server consumes disk storage but does not continue using its configured Java heap.
+
+Running both simultaneously in the future would require additional RAM and separate listening ports, along with additional CPU and service-management planning.
+
+## Troubleshooting Experience
+
+This project has included real troubleshooting instead of a perfect first-time installation. Problems solved so far include:
+
+- Proxmox VM configuration and UEFI boot behavior
+- Linux network bridge configuration
+- Ubuntu package installation and updates
+- SSH and SCP file transfers
+- Windows-to-Linux filesystem path differences
+- Missing Linux utilities such as `unzip`
+- Java heap configuration
+- Java runtime incompatibilities
+- Managing Java 21 and Java 25 on one server
+- Fabric Loader dependency incompatibilities
+- Reading application logs to identify the actual failing dependency
+- Separating vanilla and modded server installations
+- Planning RAM and port usage for multiple services
 
 ## Security Plan
 
-The server is being configured with security in mind instead of immediately exposing it to the public Internet.
+The server is being built with security in mind instead of immediately exposing it to the public Internet.
 
 Planned controls include:
 
 - Reserve a stable LAN address through router DHCP
-- Enable and configure the Ubuntu firewall
+- Configure Ubuntu UFW firewall rules
 - Permit only required game-server traffic
 - Keep SSH closed to unsolicited Internet traffic
-- Never expose the Proxmox management interface to the public Internet
-- Enable a game-server whitelist
+- Never expose the Proxmox management interface directly to the Internet
+- Enable a server whitelist
 - Configure automatic backups
-- Run the game server as a managed systemd service
+- Run the server as a managed systemd service
 - Harden SSH with key-based authentication
 - Evaluate VPN/tunnel access versus direct port forwarding
-- Keep Ubuntu, Java, and server software patched
+- Keep Ubuntu, Java, Fabric, and server components patched
 
-## Planned Next Steps
+## Next Steps
 
-- [ ] Configure DHCP reservation for the VM
+- [ ] Test LAN connectivity from the matching modded client
+- [ ] Configure DHCP reservation
 - [ ] Configure UFW firewall rules
 - [ ] Enable server whitelist
-- [ ] Test local client connectivity
-- [ ] Create dedicated service account
-- [ ] Create systemd service for automatic startup
+- [ ] Create a systemd service for automatic startup
 - [ ] Configure automated world backups
 - [ ] Configure SSH key authentication
 - [ ] Determine secure remote-player access method
-- [ ] Document firewall and network design
-- [ ] Add sanitized screenshots and architecture diagrams
+- [ ] Monitor CPU and RAM utilization during gameplay
+- [ ] Add sanitized screenshots and an improved architecture diagram
 
 ## Skills Practiced
 
-This project provides hands-on practice with:
-
 - Proxmox VE virtualization
 - Virtual machine provisioning
-- Linux server administration
-- Ubuntu Server
-- Linux filesystem navigation
-- Package management with APT
+- Ubuntu Server administration
+- Linux command line and filesystem navigation
+- APT package management
 - SSH and SCP
-- Linux bridges and virtual networking
+- Windows PowerShell
+- Linux bridge networking
 - TCP/IP and application ports
 - Java runtime management
-- Memory/resource allocation
-- Firewall planning
-- Network exposure and attack-surface reduction
-- Troubleshooting from terminal error messages
+- Fabric server deployment
+- Dependency troubleshooting
+- Log analysis
+- CPU and memory resource planning
+- Firewall and remote-access planning
+- Attack-surface reduction
 - Technical documentation
 
 ## Security Note
 
-This repository documents the design and process without publishing secrets or unnecessary infrastructure details. Passwords, authentication keys, public IP addresses, MAC addresses, router credentials, and other sensitive values should never be committed to source control.
+Passwords, authentication keys, public IP addresses, MAC addresses, router credentials, and other sensitive environment-specific values are intentionally not published in this repository. Modpack files are also not redistributed through this repository.
 
 ## Project Status
 
-**In progress.** The game server is operational on the local network. Security hardening and controlled remote-player access are the next phases of the project.
+**In progress.** The original vanilla server and the separate Fabric-based modded server have both been successfully deployed. The Fabric server is operational on Minecraft 1.21.1 using Fabric Loader 0.18.4 and Java 21. LAN client testing, security hardening, automated startup, backups, and secure remote-player access are the next phases of the project.
