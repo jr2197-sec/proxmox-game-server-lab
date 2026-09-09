@@ -1,6 +1,6 @@
 # Proxmox Game Server Home Lab
 
-A hands-on home lab project focused on deploying and securing game servers inside a Proxmox VE virtual machine. This project gives me practical experience with virtualization, Linux administration, networking, SSH/SCP, Java, troubleshooting, resource management, and security hardening.
+A hands-on home lab project focused on deploying and securing game servers inside a Proxmox VE virtual machine. This project gives me practical experience with virtualization, Linux administration, networking, SSH/SCP, Java, troubleshooting, resource management, firewall configuration, NAT, port forwarding, and security hardening.
 
 ## Project Overview
 
@@ -29,19 +29,24 @@ Sensitive infrastructure details such as credentials, public IP addresses, MAC a
 ## Architecture
 
 ```text
-Home Router / Firewall
-        |
-   Local Network
-        |
- Proxmox VE Host
-        |
-   vmbr0 Bridge
-        |
- Ubuntu Server VM
-     /       \
-Vanilla    Fabric
-Server     Modded Server
+Internet
+   |
+ISP Gateway / Firewall
+   |  TCP 25565 only
+   |
+Home Network
+   |
+Proxmox VE Host
+   |
+vmbr0 Bridge
+   |
+Ubuntu Server VM
+   /           \
+Vanilla      Fabric
+Server       Modded Server
 ```
+
+The public-facing game port is forwarded only to the Ubuntu game-server VM. The Proxmox management interface and SSH are not exposed to the Internet.
 
 ## Initial Server Build
 
@@ -127,6 +132,51 @@ The server also successfully initialized its mod-specific datapacks, biome chang
 
 A temporary `Can't keep up!` warning appeared immediately after the large modpack finished initialization. The server remained operational, so this is being treated as a performance metric to monitor rather than a startup failure.
 
+## Remote Access and Port Forwarding
+
+Remote multiplayer access was configured after the server was confirmed operational on the local network.
+
+The Ubuntu firewall was enabled with UFW. SSH access was permitted for local administration, and the game server's required TCP port was explicitly allowed:
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw allow 25565/tcp
+sudo ufw enable
+```
+
+The ISP gateway was then configured to reserve the game-server VM's private IPv4 address and forward the standard game-server port to that VM. The gateway's built-in game-server forwarding profile was used during configuration.
+
+The final traffic path is:
+
+```text
+Remote Player
+     |
+Public IPv4 : TCP 25565
+     |
+ISP Gateway / NAT / Firewall
+     |
+Reserved Private IPv4
+     |
+Ubuntu Server VM
+     |
+Fabric Game Server
+```
+
+External connectivity was successfully tested from outside the home network. Friends can now connect to the server while the management services remain private.
+
+### Access Control
+
+The server whitelist is enabled so an open game port does not automatically allow unknown players to join. Only explicitly approved player usernames are permitted.
+
+No public IP address is stored in this repository. The actual public address is shared privately with approved players when needed.
+
+The following management services are intentionally **not** port-forwarded:
+
+- SSH / TCP 22
+- Proxmox VE web interface / TCP 8006
+
+This keeps the externally exposed attack surface limited to the service that actually requires Internet access.
+
 ## Resource Management
 
 The Ubuntu VM has 8 GB of RAM. Each server can use up to 6 GB of Java heap, so I do not run both servers simultaneously with their current configuration.
@@ -152,35 +202,46 @@ This project has included real troubleshooting instead of a perfect first-time i
 - Reading application logs to identify the actual failing dependency
 - Separating vanilla and modded server installations
 - Planning RAM and port usage for multiple services
+- Enabling and configuring UFW
+- Understanding private versus public IPv4 addressing
+- Configuring DHCP/IP reservation for the game-server VM
+- Configuring NAT and port forwarding
+- Testing inbound connectivity from outside the LAN
+- Restricting player access with a whitelist
+- Avoiding exposure of management interfaces
 
-## Security Plan
+## Security Controls
 
-The server is being built with security in mind instead of immediately exposing it to the public Internet.
+Security controls currently implemented include:
 
-Planned controls include:
+- Stable/reserved private IPv4 address for the game-server VM
+- Ubuntu UFW enabled
+- Required game-server traffic allowed through the firewall
+- Server whitelist enabled
+- Public game traffic forwarded only to the game-server VM
+- SSH not forwarded from the Internet
+- Proxmox management interface not forwarded from the Internet
+- Public IP address and credentials excluded from GitHub
 
-- Reserve a stable LAN address through router DHCP
-- Configure Ubuntu UFW firewall rules
-- Permit only required game-server traffic
-- Keep SSH closed to unsolicited Internet traffic
-- Never expose the Proxmox management interface directly to the Internet
-- Enable a server whitelist
+Additional hardening planned:
+
 - Configure automatic backups
 - Run the server as a managed systemd service
 - Harden SSH with key-based authentication
-- Evaluate VPN/tunnel access versus direct port forwarding
 - Keep Ubuntu, Java, Fabric, and server components patched
+- Monitor logs and resource utilization
 
 ## Next Steps
 
-- [ ] Test LAN connectivity from the matching modded client
-- [ ] Configure DHCP reservation
-- [ ] Configure UFW firewall rules
-- [ ] Enable server whitelist
+- [x] Test LAN connectivity from the matching modded client
+- [x] Configure stable/reserved LAN address
+- [x] Configure UFW firewall rules
+- [x] Enable server whitelist
+- [x] Configure remote-player access and port forwarding
+- [x] Test external multiplayer connectivity
 - [ ] Create a systemd service for automatic startup
 - [ ] Configure automated world backups
 - [ ] Configure SSH key authentication
-- [ ] Determine secure remote-player access method
 - [ ] Monitor CPU and RAM utilization during gameplay
 - [ ] Add sanitized screenshots and an improved architecture diagram
 
@@ -195,12 +256,16 @@ Planned controls include:
 - Windows PowerShell
 - Linux bridge networking
 - TCP/IP and application ports
+- IPv4 private/public addressing
+- DHCP reservation
+- NAT and port forwarding
+- UFW firewall administration
+- Network access control
 - Java runtime management
 - Fabric server deployment
 - Dependency troubleshooting
 - Log analysis
 - CPU and memory resource planning
-- Firewall and remote-access planning
 - Attack-surface reduction
 - Technical documentation
 
@@ -210,4 +275,4 @@ Passwords, authentication keys, public IP addresses, MAC addresses, router crede
 
 ## Project Status
 
-**In progress.** The original vanilla server and the separate Fabric-based modded server have both been successfully deployed. The Fabric server is operational on Minecraft 1.21.1 using Fabric Loader 0.18.4 and Java 21. LAN client testing, security hardening, automated startup, backups, and secure remote-player access are the next phases of the project.
+**Operational and being hardened.** The original vanilla server and the separate Fabric-based modded server have both been successfully deployed. The Fabric server is operational on Minecraft 1.21.1 using Fabric Loader 0.18.4 and Java 21. Local and external multiplayer connectivity have been successfully tested. UFW, IP reservation, port forwarding, and player whitelisting are configured. Automated startup, backups, SSH key authentication, and additional monitoring are the next phases of the project.
