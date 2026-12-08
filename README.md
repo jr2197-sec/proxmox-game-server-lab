@@ -16,13 +16,13 @@ I first deployed a vanilla game server and then built a separate modded Fabric s
 | Guest OS | Ubuntu Server 26.04.1 LTS |
 | Machine | q35 with OVMF / UEFI |
 | CPU | 4 virtual cores, host CPU type |
-| Memory | 8 GB |
+| Memory | 16 GB |
 | Storage | 60 GB virtual disk |
 | Disk controller | VirtIO SCSI |
 | Networking | VirtIO connected to `vmbr0` |
 | Remote administration | OpenSSH |
 | Guest integration | QEMU Guest Agent |
-| Java | OpenJDK 21 and OpenJDK 25 |
+| Java | OpenJDK 21 (active modded service); Java 25 also installed |
 
 Sensitive infrastructure details such as credentials, public IP addresses, MAC addresses, and router information are intentionally excluded from this repository.
 
@@ -144,7 +144,7 @@ sudo ufw allow 25565/tcp
 sudo ufw enable
 ```
 
-The ISP gateway was then configured to reserve the game-server VM's private IPv4 address and forward the standard game-server port to that VM. The gateway's built-in game-server forwarding profile was used during configuration.
+The ISP gateway was configured to forward the standard game-server port to the VM. The VM now uses a static IPv4 configuration through Netplan; DHCP exclusion at the gateway remains to be verified. The gateway's built-in game-server forwarding profile was used during configuration.
 
 The final traffic path is:
 
@@ -155,7 +155,7 @@ Public IPv4 : TCP 25565
      |
 ISP Gateway / NAT / Firewall
      |
-Reserved Private IPv4
+Static Private IPv4
      |
 Ubuntu Server VM
      |
@@ -168,7 +168,7 @@ External connectivity was successfully tested from outside the home network. Fri
 
 The server whitelist is enabled so an open game port does not automatically allow unknown players to join. Only explicitly approved player usernames are permitted.
 
-No public IP address is stored in this repository. The actual public address is shared privately with approved players when needed.
+No public IP address is stored in this repository. A dynamic DNS hostname is shared privately with approved players.
 
 The following management services are intentionally **not** port-forwarded:
 
@@ -179,7 +179,7 @@ This keeps the externally exposed attack surface limited to the service that act
 
 ## Resource Management
 
-The Ubuntu VM has 8 GB of RAM. Each server can use up to 6 GB of Java heap, so I do not run both servers simultaneously with their current configuration.
+The Ubuntu VM now has 16 GB of RAM. The upgraded modded server uses a 4 GB initial heap and 12 GB maximum heap. The original server remains offline.
 
 The original server is stopped while the Fabric server is running. A stopped server consumes disk storage but does not continue using its configured Java heap.
 
@@ -214,7 +214,7 @@ This project has included real troubleshooting instead of a perfect first-time i
 
 Security controls currently implemented include:
 
-- Stable/reserved private IPv4 address for the game-server VM
+- Static private IPv4 address for the game-server VM
 - Ubuntu UFW enabled
 - Required game-server traffic allowed through the firewall
 - Server whitelist enabled
@@ -226,7 +226,6 @@ Security controls currently implemented include:
 Additional hardening planned:
 
 - Configure automatic backups
-- Run the server as a managed systemd service
 - Harden SSH with key-based authentication
 - Keep Ubuntu, Java, Fabric, and server components patched
 - Monitor logs and resource utilization
@@ -234,12 +233,12 @@ Additional hardening planned:
 ## Next Steps
 
 - [x] Test LAN connectivity from the matching modded client
-- [x] Configure stable/reserved LAN address
+- [x] Configure static LAN address
 - [x] Configure UFW firewall rules
 - [x] Enable server whitelist
 - [x] Configure remote-player access and port forwarding
 - [x] Test external multiplayer connectivity
-- [ ] Create a systemd service for automatic startup
+- [x] Create a systemd service for automatic startup
 - [ ] Configure automated world backups
 - [ ] Configure SSH key authentication
 - [ ] Monitor CPU and RAM utilization during gameplay
@@ -273,6 +272,55 @@ Additional hardening planned:
 
 Passwords, authentication keys, public IP addresses, MAC addresses, router credentials, and other sensitive environment-specific values are intentionally not published in this repository. Modpack files are also not redistributed through this repository.
 
+## Upgrade and Automation — December 2026
+
+### Infrastructure and resource management
+
+- Upgraded physical host memory to 64 GB and confirmed both DIMMs were recognized.
+- Increased VM memory from 8 GB to 16 GB while retaining four virtual CPU cores.
+- Expanded the Ubuntu LVM logical volume and ext4 filesystem to use the existing virtual disk capacity.
+- Retained the original server directory and a separate local backup before migration.
+
+### Cobbleverse 1.8.1 migration
+
+- Upgraded Cobbleverse from 1.7.42-CF to 1.8.1 on Minecraft 1.21.1 with Fabric Loader 0.19.5.
+- Used a Python installer to read the Modrinth manifest, exclude unsupported server files, verify SHA-512 hashes, and extract server overrides into a separate installation.
+- Resolved missing Athena and Fusion dependencies and disabled an incompatible C2ME build that required Java 25.
+- Explicitly selected Java 21 and configured a 4 GB initial heap and 12 GB maximum heap.
+- Migrated the existing world, server settings, whitelist and access-control files.
+- Validated and merged missing mod-specific shrine progress using Python JSON processing, preserving existing entries. Confirmed both tracked player records loaded after restart.
+
+### Service automation
+
+Configured a systemd service to launch the server under an unprivileged account, restart on failure after 10 seconds, and allow up to 180 seconds for shutdown. Enabled the service and Proxmox VM startup at boot.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable minecraft
+sudo systemctl start minecraft
+sudo systemctl is-active minecraft
+sudo journalctl -u minecraft -b --no-pager
+```
+
+Rebooted the Ubuntu VM and confirmed the service automatically started and the world loaded. Full physical-host reboot testing remains pending.
+
+### Networking and Dynamic DNS
+
+- Configured a persistent private IPv4 address with Netplan, using a timed rollback test.
+- Verified IPv4 and IPv6 connectivity, DNS resolution, routing and the TCP 25565 listener.
+- Confirmed external multiplayer connectivity through the existing NAT forwarding rule.
+- Configured DuckDNS with a restricted-permission credential file and an HTTPS update script.
+- Scheduled updates every five minutes using cron; confirmed the API returned OK, cron was active, and the hostname resolved correctly.
+- Successfully tested external multiplayer access using the DNS hostname rather than a numerical IP.
+
+Actual addresses, hostnames, account names, player identifiers and authentication tokens are intentionally omitted.
+
+### Validation and remaining work
+
+The upgraded server is operational. World and player progress were checked in-game, shrine records loaded successfully, and external connectivity and automatic startup after a guest reboot were verified. A local pre-upgrade backup was confirmed; the independent backup task was marked complete but transfer and integrity verification were not documented.
+
+Remaining maintenance includes automated backups, DHCP pool exclusion verification, credential rotation verification, SSH hardening, resource monitoring, physical memory stability testing and a future SSD upgrade. A brief startup tick-delay warning and mod compatibility warnings remain items to monitor.
+
 ## Project Status
 
-**Operational and being hardened.** The original vanilla server and the separate Fabric-based modded server have both been successfully deployed. The Fabric server is operational on Minecraft 1.21.1 using Fabric Loader 0.18.4 and Java 21. Local and external multiplayer connectivity have been successfully tested. UFW, IP reservation, port forwarding, and player whitelisting are configured. Automated startup, backups, SSH key authentication, and additional monitoring are the next phases of the project.
+**Operational and automated.** Cobbleverse 1.8.1 runs on Minecraft 1.21.1, Fabric Loader 0.19.5 and Java 21. The project demonstrates virtualization, Linux storage administration, dependency troubleshooting, checksum verification, data migration, systemd service management, static addressing, NAT, Dynamic DNS and scheduled automation.
